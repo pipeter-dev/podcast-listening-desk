@@ -1,0 +1,149 @@
+/* A read-only timed transcript. Content is always inserted as plain text. */
+class PodcastTranscript extends HTMLElement {
+  constructor() {
+    super();
+    this.data = [];
+    this.lines = [];
+    this.current = -1;
+    this.offset = 0;
+    this.follow = true;
+    this.holdUntil = 0;
+    this.sync = this.sync.bind(this);
+    this.readSelection = this.readSelection.bind(this);
+  }
+  connectedCallback() {
+    this.events = new AbortController();
+    const opts = {signal:this.events.signal};
+    this.addEventListener('click', e => this.activate(e), opts);
+    this.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && e.target.matches('.pt-cue')) e.target.click();
+      this.holdUntil = performance.now()+3500;
+    }, opts);
+    for (const event of ['wheel','touchmove','pointerdown']) {
+      this.addEventListener(event, () => { this.holdUntil=performance.now()+3500 }, {...opts,passive:true});
+    }
+    document.addEventListener('selectionchange',this.readSelection,opts);
+  }
+  disconnectedCallback() { this.events?.abort(); this.detachMedia(); }
+  detachMedia() {
+    this.mediaEvents?.abort();
+    if(this.track) this.track.mode='disabled';
+  }
+  bind(media) {
+    this.detachMedia();
+    this.media=media;
+    this.track=media.addTextTrack('metadata','Transcript');
+    this.track.mode='hidden';
+    this.mediaEvents=new AbortController();
+    const options={signal:this.mediaEvents.signal};
+    this.track.addEventListener('cuechange',this.sync,options);
+    for(const event of ['seeking','seeked','timeupdate'])media.addEventListener(event,this.sync,options);
+    this.setOffset(this.offset);
+  }
+  setOffset(seconds) {
+    this.offset=seconds;
+    if(!this.track)return;
+    const markers=this.track.cues;
+    while(markers.length)this.track.removeCue(markers[markers.length-1]);
+    this.data.forEach((cue,i)=>this.addMarker(cue,i));
+    this.sync();
+  }
+  addMarker(cue,index) {
+    if(!this.track || cue.start===undefined || cue.end+this.offset<=0)return;
+    const marker=new VTTCue(Math.max(0,cue.start+this.offset),cue.end+this.offset,'');
+    marker.id=String(index);
+    this.track.addCue(marker);
+  }
+  setCues(data,append=false) {
+    const start=append?this.data.length:0;
+    if(!append){
+      this.data=[];this.lines=[];this.current=-1;this.group=null;
+      this.replaceChildren();this.scrollTop=0;this.setOffset(this.offset);
+    }
+    this.data=data;
+    for(let i=start;i<data.length;i++){
+      const cue=data[i], paragraph=cue.study?.paragraph ?? cue.paragraph ?? Math.floor(i/4);
+      if(this.group?.id!==paragraph)this.newParagraph(paragraph,cue,i);
+      const line=document.createElement('span');
+      line.className='pt-cue';line.dataset.index=i;line.lang='en';line.tabIndex=0;
+      for(const token of cue.text.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*|[^\p{L}\p{N}]+/gu)||[]){
+        if(!/[\p{L}\p{N}]/u.test(token)){line.append(token);continue}
+        const word=document.createElement('span');word.className='pt-word';word.textContent=token;line.append(word);
+      }
+      const g=this.group;
+      if(g.body.childNodes.length)g.body.append(' ');
+      g.body.append(line);this.lines.push(line);
+      if(cue.zh){g.translation.append(cue.zh+' ');g.details.hidden=false}
+      this.addMarker(cue,i);
+    }
+    this.sync();
+  }
+  newParagraph(id,cue,index) {
+    const section=document.createElement('section');
+    const body=document.createElement('p');
+    const details=document.createElement('details'),summary=document.createElement('summary'),translation=document.createElement('p');
+    summary.textContent='本段译文';translation.lang='zh-CN';details.hidden=true;
+    details.append(summary,translation);
+    if(cue.start!==undefined){
+      const time=document.createElement('button');time.type='button';time.dataset.seek=index;
+      time.textContent=Math.floor(cue.start/60)+':'+String(Math.floor(cue.start%60)).padStart(2,'0');
+      time.setAttribute('aria-label','从 '+time.textContent+' 重听本段');section.append(time);
+    }
+    section.append(body,details);this.append(section);this.group={id,body,details,translation};
+  }
+  seek(index) {
+    const cue=this.data[index];
+    if(cue?.start===undefined||!this.media)return;
+    this.media.currentTime=Math.max(0,cue.start+this.offset);
+    this.media.play().catch(()=>{});
+  }
+  activate(e) {
+    const time=e.target.closest('[data-seek]');
+    if(time){this.seek(Number(time.dataset.seek));return}
+    const line=e.target.closest('.pt-cue');
+    if(!line || getSelection().toString().trim())return;
+    const i=Number(line.dataset.index),word=e.target.closest('.pt-word');
+    const range=document.createRange();range.selectNodeContents(line);
+    if(word)range.setEndBefore(word);
+    this.emitSelection(word?.textContent||line.textContent,i,i,word?range.toString().length:0);
+  }
+  readSelection() {
+    const selection=getSelection();
+    if(!selection.rangeCount || selection.isCollapsed)return;
+    const range=selection.getRangeAt(0);
+    const cueOf=node=>(node.nodeType===1?node:node.parentElement)?.closest('.pt-cue');
+    const a=cueOf(range.startContainer),b=cueOf(range.endContainer);
+    if(!a||!b||!this.contains(a)||!this.contains(b))return;
+    const first=Number(a.dataset.index),last=Number(b.dataset.index);
+    const before=range.cloneRange();before.selectNodeContents(a);before.setEnd(range.startContainer,range.startOffset);
+    const tail=range.cloneRange();tail.selectNodeContents(b);tail.setEnd(range.endContainer,range.endOffset);
+    const chunks=this.data.slice(first,last+1).map(c=>c.text);
+    chunks[chunks.length-1]=chunks.at(-1).slice(0,tail.toString().length);
+    chunks[0]=chunks[0].slice(before.toString().length);
+    const text=chunks.join(' ').trim();
+    if(text)this.emitSelection(text,first,last,before.toString().length);
+  }
+  emitSelection(text,first,last,offset) {
+    this.dispatchEvent(new CustomEvent('transcript-select',{bubbles:true,detail:{text,first,last,offset}}));
+  }
+  sync() {
+    if(!this.media)return;
+    const t=this.media.currentTime-this.offset;
+    let lo=0,hi=this.data.length;
+    while(lo<hi){const mid=(lo+hi)>>>1;if(this.data[mid].start<=t)lo=mid+1;else hi=mid}
+    const i=lo && t<this.data[lo-1].end?lo-1:-1;
+    if(i!==this.current){
+      this.lines[this.current]?.removeAttribute('aria-current');
+      this.current=i;
+      this.lines[i]?.setAttribute('aria-current','true');
+    }
+    this.followCurrent();
+  }
+  followCurrent() {
+    const line=this.lines[this.current];
+    if(!line||!this.follow||!this.clientHeight||performance.now()<this.holdUntil||(!getSelection().isCollapsed && this.contains(getSelection().anchorNode)))return;
+    const rect=line.getBoundingClientRect(),box=this.getBoundingClientRect();
+    if(rect.top<box.top+5 || rect.bottom>box.bottom-5)this.scrollTop+=rect.top-box.top-this.clientHeight*.33;
+  }
+}
+customElements.define('podcast-transcript',PodcastTranscript);

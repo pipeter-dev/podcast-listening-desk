@@ -97,7 +97,7 @@ async function openEpisode(id){
         previousTrack=matched.track;exactEdition=matched.identical;
         $('txtLink').href=matched.track.text;
         const samePrefix=cues.every((c,i)=>c.start===matched.cues[i].start&&c.end===matched.cues[i].end&&c.text===matched.cues[i].text);
-        display(matched.cues,samePrefix);audio.ontimeupdate();
+        display(matched.cues,samePrefix);
       }
       $('origin').textContent=e.date+' · 正在按本次官方音频匹配字幕 · 已匹配 '+cues.length+' 条';
       if(complete)break;

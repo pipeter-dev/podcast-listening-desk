@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>独立字幕阅读器</title><link rel="stylesheet" href="reader.css">
+<style>*{box-sizing:border-box}body{max-width:48rem;margin:auto;padding:1rem;background:#f5f7f3;font:1rem/1.5 system-ui;color:#243d30}h1{font-size:1.45rem}audio{width:100%;margin-bottom:.75rem}output{display:block;margin:.5rem 0}</style>
+<h1>聊聊相机测试</h1><audio id="recording" controls src="../sample.wav"></audio>
+<podcast-transcript id="document" aria-label="同步文稿" tabindex="0"></podcast-transcript>
+<output id="selection" aria-live="polite"></output><script src="reader.js"></script>
+<script>
+const reader=document.querySelector('podcast-transcript');
+reader.bind(document.querySelector('audio'));
+reader.setCues([
+ {start:0,end:2.859,paragraph:0,text:'Could you walk me through the test results?',zh:'你能给我讲讲测试结果吗？'},
+ {start:2.859,end:6.998,paragraph:0,text:'Of course. The camera worked well in daylight.',zh:'当然。这台相机在日光下表现很好。'},
+ {start:6.998,end:9.547,paragraph:1,text:'What should we focus on next?',zh:'我们接下来应该关注什么？'},
+ {start:9.547,end:13.001,paragraph:1,text:'Let us take a closer look at the low-light tests.',zh:'我们仔细看看弱光测试吧。'}
+]);
+reader.addEventListener('transcript-select',event=>{
+ document.querySelector('output').textContent=event.detail.text;
+});
+</script></html>

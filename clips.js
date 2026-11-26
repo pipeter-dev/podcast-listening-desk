@@ -50,7 +50,7 @@ function renderClips(){
 $('library').ontoggle=()=>{if($('library').open)renderClips()};
 $('lookup').oninput=renderClips;
 window.addEventListener('storage',e=>{if($('library').open&&(!e.key||e.key.startsWith(clipPrefix)))renderClips()});
-$('markCue').onclick=()=>rows.children[selectedFirst]?.classList.toggle('marked');
+$('markCue').onclick=()=>rows.lines[selectedFirst]?.classList.toggle('marked');
 $('alignCue').onclick=()=>{
   if(audio.readyState>=1&&cues[selectedFirst]?.start!==undefined)setCueOffset(audio.currentTime-cues[selectedFirst].start);
   else $('notice').textContent='请先载入音频。';
