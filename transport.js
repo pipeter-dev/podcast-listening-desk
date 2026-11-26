@@ -2,8 +2,10 @@ const mediaControls=navigator.mediaSession;
 function jumpBy(seconds){
   if(Number.isFinite(audio.duration))audio.currentTime=Math.max(0,Math.min(audio.duration,audio.currentTime+seconds));
 }
-$('back15').onclick=()=>jumpBy(-15);
-$('ahead30').onclick=()=>jumpBy(30);
+function rewindSeconds(){return Number($('back15').dataset.seconds)||15}
+function forwardSeconds(){return Number($('ahead30').dataset.seconds)||30}
+$('back15').onclick=()=>jumpBy(-rewindSeconds());
+$('ahead30').onclick=()=>jumpBy(forwardSeconds());
 function describeEpisode(){
   const title=$('title').textContent;
   const official=Boolean(episodeSelect.value);
@@ -32,7 +34,7 @@ function transportState(){
 if(mediaControls){
   const actions={
     play:()=>audio.play().catch(()=>{}),pause:()=>audio.pause(),
-    seekbackward:e=>jumpBy(-(e.seekOffset||15)),seekforward:e=>jumpBy(e.seekOffset||30),
+    seekbackward:e=>jumpBy(-(e.seekOffset||rewindSeconds())),seekforward:e=>jumpBy(e.seekOffset||forwardSeconds()),
     seekto:e=>{if(Number.isFinite(e.seekTime)&&Number.isFinite(audio.duration))audio.currentTime=Math.max(0,Math.min(audio.duration,e.seekTime))}
   };
   for(const [name,handler] of Object.entries(actions)){
