@@ -58,7 +58,18 @@ class PodcastTranscript extends HTMLElement {
     const start=append?this.data.length:0;
     if(!append){
       this.data=[];this.lines=[];this.current=-1;this.group=null;
-      this.replaceChildren();this.scrollTop=0;this.setOffset(this.offset);
+      this.stage=document.createElement('div');
+      this.stage.className='pt-screen';
+      this.stage.setAttribute('aria-label','当前字幕');
+      this.pages=document.createElement('details');
+      this.pages.className='pt-pages';
+      const summary=document.createElement('summary');
+      summary.textContent='查看完整文稿';
+      this.pages.append(summary);
+      this.pages.open=Boolean(data.length && data[0].start===undefined);
+      this.stage.hidden=this.pages.open;
+      this.replaceChildren(this.stage,this.pages);
+      this.scrollTop=0;this.setOffset(this.offset);
     }
     this.data=data;
     for(let i=start;i<data.length;i++){
@@ -89,7 +100,7 @@ class PodcastTranscript extends HTMLElement {
       time.textContent=Math.floor(cue.start/60)+':'+String(Math.floor(cue.start%60)).padStart(2,'0');
       time.setAttribute('aria-label','从 '+time.textContent+' 重听本段');section.append(time);
     }
-    section.append(body,details);this.append(section);this.group={id,body,details,translation};
+    section.append(body,details);this.pages.append(section);this.group={id,body,details,translation};
   }
   seek(index) {
     const cue=this.data[index];
@@ -136,14 +147,28 @@ class PodcastTranscript extends HTMLElement {
       this.lines[this.current]?.removeAttribute('aria-current');
       this.current=i;
       this.lines[i]?.setAttribute('aria-current','true');
+      if(this.stage){
+        this.stage.replaceChildren();
+        if(i>=0){
+          const caption=this.lines[i].cloneNode(true);
+          caption.removeAttribute('aria-current');
+          this.stage.append(caption);
+          if(this.data[i].zh){
+            const translation=document.createElement('div');
+            translation.className='pt-subtitle-zh';
+            translation.textContent=this.data[i].zh;
+            this.stage.append(translation);
+          }
+        }
+      }
     }
     this.followCurrent();
   }
   followCurrent() {
     const line=this.lines[this.current];
-    if(!line||!this.follow||!this.clientHeight||performance.now()<this.holdUntil||(!getSelection().isCollapsed && this.contains(getSelection().anchorNode)))return;
-    const rect=line.getBoundingClientRect(),box=this.getBoundingClientRect();
-    if(rect.top<box.top+5 || rect.bottom>box.bottom-5)this.scrollTop+=rect.top-box.top-this.clientHeight*.33;
+    if(!this.pages?.open||!line||!this.follow||!this.clientHeight||performance.now()<this.holdUntil||(!getSelection().isCollapsed && this.contains(getSelection().anchorNode)))return;
+    const rect=line.getBoundingClientRect(),box=this.pages.getBoundingClientRect();
+    if(rect.top<box.top+5 || rect.bottom>box.bottom-5)this.pages.scrollTop+=rect.top-box.top-this.pages.clientHeight*.33;
   }
 }
 customElements.define('podcast-transcript',PodcastTranscript);

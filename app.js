@@ -124,7 +124,8 @@ $('form').onsubmit=async e=>{
   }catch(err){if(current===revision)$('problem').textContent='导入失败。请提供音频和文稿。文稿直链需允许跨域读取，也可以粘贴内容。\n'+err.message}
 };
 const sample='WEBVTT\n\n00:00:00.000 --> 00:00:02.859\nCould you walk me through the test results?\n\n00:00:02.859 --> 00:00:06.998\nOf course. The camera worked well in daylight.\n\n00:00:06.998 --> 00:00:09.547\nWhat should we focus on next?\n\n00:00:09.547 --> 00:00:13.001\nLet us take a closer look at the low-light tests.';
-display(parse(sample));
+const sampleChinese=['你能给我讲讲测试结果吗？','当然。这台相机在日光下表现很好。','我们接下来应该关注什么？','我们仔细看看弱光测试吧。'];
+display(parse(sample).map((cue,i)=>({...cue,zh:sampleChinese[i]})));
 
 function toggleCaptions(show){
   $('captionPanel').hidden=!show;
