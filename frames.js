@@ -51,7 +51,7 @@ function alignFrames(bytes, anchors, subtitles){
   });
   finish();
   if(identical&&checked>=5){
-    return {cues:subtitles.filter(c=>c.end<=duration+.002),duration,spans};
+    return {cues:subtitles.filter(c=>c.end<=duration+.002),duration,spans,identical:true};
   }
   const result=[];
   for(const span of spans){
@@ -65,7 +65,7 @@ function alignFrames(bytes, anchors, subtitles){
         result.push({...cue,start,end});
     }
   }
-  return {cues:result,duration,spans};
+  return {cues:result,duration,spans,identical:false};
 }
 function subtitleFile(data){
   const clock=t=>new Date(Math.round(t*1000)).toISOString().slice(11,23).replace('.',',');
