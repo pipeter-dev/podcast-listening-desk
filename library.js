@@ -42,11 +42,11 @@ async function openEpisode(id){
   if(e.officialTranscript)officialText.href=e.officialTranscript;
   else officialText.removeAttribute('href');
   $('txtLink').href=e.text;$('srtLink').hidden=true;$('downloads').hidden=false;
-  let started=false;
+  let started=false,worker;
   try{
     const [raw,anchors,first,dual]=await Promise.all([
       readURL(e.subtitle),fetch('civics/'+encodeURIComponent(id)+'.anchors.json',opts).then(r=>r.json()),
-      fetch(e.audio,{...opts,headers:{Range:'bytes=0-1048575'}}),
+      fetch(e.audio,{...opts,headers:{Range:'bytes=0-131071'}}),
       readURL('civics/'+encodeURIComponent(id)+'.en-zh.srt').catch(()=>'')
     ]);
     if(job!==revision)return;
@@ -72,22 +72,27 @@ async function openEpisode(id){
       }catch(error){if(ctl.signal.aborted)throw error}
     }
     let previousTrack, exactEdition=false;
-    let capacity=new Uint8Array(2097152),used=0,response=first,ask=1048576;
+    worker=new Worker('alignment-worker.js?v=1');
+    worker.postMessage({tracks:tracks.map(track=>({anchors:track.anchors,source:track.source.map(({start,end},row)=>({start,end,row}))}))});
+    let used=0,response=first,ask=131072;
     while(true){
-      const block=new Uint8Array(await response.arrayBuffer());
+      const chunk=await response.arrayBuffer();
       if(job!==revision||ctl.signal.aborted)return;
-      if(used+block.length>capacity.length){
-        const grown=new Uint8Array(Math.max(used+block.length,capacity.length*2));
-        grown.set(capacity.subarray(0,used));capacity=grown;
-      }
-      capacity.set(block,used);used+=block.length;
+      const length=chunk.byteLength;
+      used+=length;
       const range=response.headers.get('Content-Range')?.match(/^bytes (\d+)-(\d+)\/(\d+)$/i);
-      if(range && (Number(range[1])!==used-block.length || Number(range[2])+1!==used))throw Error('range position');
-      const complete=response.status===200 || (range?used>=Number(range[3]):!block.length);
-      const bytes=capacity.subarray(0,used);
-      const matches=tracks.map(track=>({track,...alignFrames(bytes,track.anchors,track.source)}));
-      matches.sort((a,b)=>Number(b.identical)-Number(a.identical)||b.cues.length-a.cues.length);
-      const matched=matches[0];
+      if(range && (Number(range[1])!==used-length || Number(range[2])+1!==used))throw Error('range position');
+      const complete=response.status===200 || (range?used>=Number(range[3]):!length);
+      const result=await new Promise((resolve,reject)=>{
+        const abort=()=>reject(new DOMException('Episode changed','AbortError'));
+        ctl.signal.addEventListener('abort',abort,{once:true});
+        worker.onmessage=event=>{ctl.signal.removeEventListener('abort',abort);resolve(event.data)};
+        worker.onerror=event=>{ctl.signal.removeEventListener('abort',abort);reject(Error(event.message))};
+        worker.postMessage({chunk,restart:response.status===200},[chunk]);
+      });
+      if(job!==revision||ctl.signal.aborted)return;
+      const track=tracks[result.index];
+      const matched={track,identical:result.identical,cues:result.cues.map(({row,start,end})=>({...track.source[row],start,end}))};
       if(matched.cues.length && (matched.track!==previousTrack || matched.cues.length!==cues.length || complete)){
         previousTrack=matched.track;exactEdition=matched.identical;
         $('txtLink').href=matched.track.text;
@@ -96,7 +101,7 @@ async function openEpisode(id){
       }
       $('origin').textContent=e.date+' · 正在按本次官方音频匹配字幕 · 已匹配 '+cues.length+' 条';
       if(complete)break;
-      ask=4194304;
+      ask=used<1048576?1048576:4194304;
       response=await fetch(pinned,{...opts,headers:{Range:'bytes='+used+'-'+(used+ask-1)}});
       if(response.status===416)break;
       if(response.status===200)used=0;
@@ -116,7 +121,7 @@ async function openEpisode(id){
     if(job!==revision||ctl.signal.aborted)return;
     if(!started)audio.src=e.audio;
     $('origin').textContent=cues.length?'音频匹配中断，已对齐的部分可使用。':'可收听官方音频，当前版本暂未匹配字幕。';
-  }
+  }finally{worker?.terminate()}
 }
 episodeSelect.onchange=()=>{if(episodeSelect.value)openEpisode(episodeSelect.value)};
 async function loadLibrary(){

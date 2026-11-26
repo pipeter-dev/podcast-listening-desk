@@ -80,47 +80,70 @@ $('ask').onclick=async()=>{
 let cueOffset=0;
 function setCueOffset(value){
   cueOffset=value;
+  syncTrack();
   $('offset').textContent='字幕偏移 '+(value>=0?'+':'')+value.toFixed(1)+' 秒';
   $('alignment').hidden=value===0;
   audio.ontimeupdate?.();
 }
 $('resetOffset').onclick=()=>setCueOffset(0);
 function seek(cue){audio.currentTime=Math.max(0,cue.start+cueOffset);audio.play().catch(()=>{$('notice').textContent='请使用播放器的播放键。'})}
-function display(data, append=false){
+const transcriptTrack = audio.addTextTrack('metadata', '文稿同步');
+transcriptTrack.mode = 'hidden';
+const rowViews = [];
+const h = preact.h;
+
+function chooseTranscriptText(event) {
+  if (getSelection().toString().trim()) return;
+  const sentence = event.currentTarget;
+  const index = Number(sentence.closest('.row').dataset.index);
+  const word = event.target.closest('.word');
+  select(word?.textContent || cues[index].text, cues[index].text, index);
+  if (word) {
+    const before = document.createRange();
+    before.selectNodeContents(sentence);
+    before.setEndBefore(word);
+    selectedCharacter = before.toString().length;
+  }
+}
+
+function transcriptRow(cue, index) {
+  const tokens = cue.text.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*|[^\p{L}\p{N}]+/gu) || [];
+  const sentence = h('span', {
+    class: 'sentence', lang: 'en', tabIndex: 0, onClick: chooseTranscriptText,
+    onKeyDown: event => { if (event.key === 'Enter') event.currentTarget.click(); }
+  }, tokens.map(token => /[\p{L}\p{N}]/u.test(token) ? h('span', {class:'word'}, token) : token));
+  const time = cue.start === undefined ? null : Math.floor(cue.start/60)+':'+String(Math.floor(cue.start%60)).padStart(2,'0');
+  return h('div', {class:'row', 'data-index':index, key:index},
+    time && h('button', {class:'time', title:'从此句播放', 'aria-label':'从 '+time+' 播放', onClick:()=>seek(cue)}, time),
+    h('div', {class:'cue-body'}, sentence, cue.zh && h('div', {class:'chinese-line',lang:'zh-CN'},cue.zh)));
+}
+
+function syncTrack(start=0) {
+  if (!start) {
+    while (transcriptTrack.cues?.length) transcriptTrack.removeCue(transcriptTrack.cues[transcriptTrack.cues.length-1]);
+  }
+  for (let index=start; index<cues.length; index++) {
+    const cue=cues[index], end=cue.end+cueOffset;
+    if (cue.start===undefined || end<=0) continue;
+    const marker=new VTTCue(Math.max(0,cue.start+cueOffset),end,'');
+    marker.id=String(index);
+    transcriptTrack.addCue(marker);
+  }
+}
+function display(data, append=false) {
   const start=append?cues.length:0;
-  if(data.length&&!data[0].study)prepareStudy(data);
+  if (data.length && !data[0].study) prepareStudy(data);
   cues=data;
   $('bilingualControl').hidden=!data.some(c=>c.zh);
-  if(!append){active=-1;select('','');rows.replaceChildren()}
-  $('follow').disabled=cues[0]?.start===undefined;
-  for(let index=start;index<cues.length;index++){
-    const cue=cues[index];
-    const row=document.createElement('div'); row.className='row';row.dataset.index=index;
-    if(cue.start!==undefined){
-      const t=document.createElement('button'); t.className='time';
-      t.textContent=Math.floor(cue.start/60)+':'+String(Math.floor(cue.start%60)).padStart(2,'0');
-      t.title='从此句播放';t.onclick=()=>seek(cue);row.append(t);
-    }
-    const sentence=document.createElement('span');sentence.className='sentence';sentence.tabIndex=0;
-    for(const token of cue.text.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*|[^\p{L}\p{N}]+/gu)||[]){
-      const word=document.createElement('span');word.textContent=token;
-      if(/[\p{L}\p{N}]/u.test(token))word.className='word';sentence.append(word);
-    }
-    sentence.onclick=e=>{
-      if(getSelection().toString().trim()) return;
-      const word=e.target.closest('.word');
-      select(word?.textContent||cue.text,cue.text,index);
-      if(word){const r=document.createRange();r.selectNodeContents(sentence);r.setEndBefore(word);selectedCharacter=r.toString().length}
-
-    };
-    sentence.onkeydown=e=>{if(e.key==='Enter')sentence.click()};
-    if(cue.zh){
-      const lines=document.createElement('div'),chinese=document.createElement('div');
-      chinese.className='chinese-line';chinese.lang='zh-CN';chinese.textContent=cue.zh;
-      lines.append(sentence,chinese);row.append(lines);
-    }else row.append(sentence);
-    rows.append(row);
+  $('follow').disabled=data[0]?.start===undefined;
+  if (!append) {
+    active=-1;select('','');rowViews.length=0;
+    preact.render(null,rows);
   }
+  for(let i=start;i<data.length;i++) rowViews.push(transcriptRow(data[i],i));
+  preact.render(h(preact.Fragment,null,rowViews),rows);
+  syncTrack(start);
+  syncHighlight();
 }
 document.addEventListener('selectionchange',()=>{
   const s=getSelection(),selection=s.toString().trim();
@@ -176,14 +199,30 @@ rows.addEventListener('scroll',()=>{if(pointerHeld||performance.now()<manualUnti
 rows.addEventListener('click',e=>{
   if(suppressClick){e.stopImmediatePropagation();e.preventDefault();suppressClick=false}
 },true);
-audio.ontimeupdate=()=>{
-  const next=cues.findIndex(c=>c.start<=audio.currentTime-cueOffset && audio.currentTime-cueOffset<c.end);
+function syncHighlight(){
+  const time=audio.currentTime-cueOffset;
+  let lo=0,hi=cues.length;
+  while(lo<hi){
+    const mid=(lo+hi)>>>1;
+    if(cues[mid].start<=time)lo=mid+1;else hi=mid;
+  }
+  const marker=transcriptTrack.activeCues?.[0];
+  const candidate=marker && cues[Number(marker.id)];
+  const next=candidate && candidate.start<=time && time<candidate.end ? Number(marker.id) :
+    (lo && time<cues[lo-1].end ? lo-1 : -1);
   if(next!==active){
-    rows.children[active]?.classList.remove('active');active=next;
-    rows.children[active]?.classList.add('active');
+    const old=rows.children[active];
+    old?.classList.remove('active');old?.removeAttribute('aria-current');
+    active=next;
+    const current=rows.children[next];
+    current?.classList.add('active');current?.setAttribute('aria-current','true');
   }
   followActive();
-};
+}
+transcriptTrack.addEventListener('cuechange',syncHighlight);
+audio.ontimeupdate=syncHighlight;
+audio.addEventListener('seeking',syncHighlight);
+audio.addEventListener('seeked',syncHighlight);
 audio.onerror=()=>{$('notice').textContent='音频无法播放，请检查是否为可访问的音频直链，或导入本机文件。'};
 function httpURL(value){const u=new URL(value);if(!['https:','http:'].includes(u.protocol))throw Error('请输入 HTTP 或 HTTPS 直链。');return u.href}
 async function readURL(url){const r=await fetch(url);if(!r.ok)throw Error('文稿链接读取失败。');return r.text()}
