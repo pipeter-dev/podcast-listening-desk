@@ -58,7 +58,7 @@ async function openEpisode(id){
     if(blocks.length===source.length&&blocks.every((b,i)=>b.length===4&&b[2]===source[i].text)){
       source.forEach((c,i)=>{c.zh=blocks[i][3]});
     }
-    const tracks=[{anchors, source, text:e.text}];
+    const tracks=[{anchors, source, text:e.text, edition:"原收录版"}];
     for(const name of e.audioVariants || []){
       const path='civics/'+encodeURIComponent(name);
       try{
@@ -68,10 +68,10 @@ async function openEpisode(id){
         ]);
         const variant=parse(bilingual,true);
         prepareStudy(variant,e);
-        tracks.push({anchors:fingerprints,source:variant,text:path+'.txt'});
+        tracks.push({anchors:fingerprints,source:variant,text:path+'.txt',edition:name.split('.').at(-1)});
       }catch(error){if(ctl.signal.aborted)throw error}
     }
-    let previousTrack;
+    let previousTrack, exactEdition=false;
     let capacity=new Uint8Array(2097152),used=0,response=first,ask=1048576;
     while(true){
       const block=new Uint8Array(await response.arrayBuffer());
@@ -89,7 +89,7 @@ async function openEpisode(id){
       matches.sort((a,b)=>Number(b.identical)-Number(a.identical)||b.cues.length-a.cues.length);
       const matched=matches[0];
       if(matched.cues.length && (matched.track!==previousTrack || matched.cues.length!==cues.length || complete)){
-        previousTrack=matched.track;
+        previousTrack=matched.track;exactEdition=matched.identical;
         $('txtLink').href=matched.track.text;
         const samePrefix=cues.every((c,i)=>c.start===matched.cues[i].start&&c.end===matched.cues[i].end&&c.text===matched.cues[i].text);
         display(matched.cues,samePrefix);audio.ontimeupdate();
@@ -104,12 +104,13 @@ async function openEpisode(id){
     }
     if(job!==revision)return;
     if(!cues.length)throw Error('no match');
+    const filename=e.audioVariants?.length?e.title+' - '+(exactEdition?previousTrack.edition:'本次音频匹配版'):e.title;
     subtitleURL=URL.createObjectURL(subtitleFile(cues));
     if(cues.every(c=>c.zh)){
       bilingualURL=URL.createObjectURL(subtitleFile(cues.map(c=>({...c,text:c.text+'\n'+c.zh}))));
-      $('biLink').href=bilingualURL;$('biLink').download=e.title+'.en-zh.srt';$('biLink').hidden=false;
+      $('biLink').href=bilingualURL;$('biLink').download=filename+'.en-zh.srt';$('biLink').hidden=false;
     }
-    $('srtLink').href=subtitleURL;$('srtLink').download=e.title+'.srt';$('srtLink').hidden=false;
+    $('srtLink').href=subtitleURL;$('srtLink').download=filename+'.srt';$('srtLink').hidden=false;
     $('origin').textContent=e.date+' · 官方音频 · 已对齐 '+cues.length+' 条字幕'+(previousTrack && cues.length===previousTrack.source.length?'（整集）':'，未匹配片段留白');
   }catch{
     if(job!==revision||ctl.signal.aborted)return;
