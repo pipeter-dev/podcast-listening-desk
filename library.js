@@ -43,12 +43,12 @@ async function openEpisode(id){
   if(e.officialTranscript)officialText.href=e.officialTranscript;
   else officialText.removeAttribute('href');
   $('txtLink').href=e.text;$('srtLink').hidden=true;$('downloads').hidden=false;
-  let started=false,worker;
+  let worker;
   try{
     // Read captions independently of the audio CDN so a slow or blocked
-    // cross-origin range request cannot suppress the published transcript.
-    const mediaRequest=fetch(e.audio,{signal:AbortSignal.any([ctl.signal,AbortSignal.timeout(12000)]),headers:{Range:'bytes=0-131071'}})
-      .then(r=>r.ok?r:null).catch(()=>null);
+    // cross-origin request cannot suppress the published transcript.
+    const mediaRequest=fetch(e.audio,{signal:AbortSignal.any([ctl.signal,AbortSignal.timeout(180000)])})
+      .then(r=>r.status===200?r.blob():null).catch(()=>null);
     const readCaptions=async path=>{
       const response=await fetch(path,opts);
       if(!response.ok)throw Error('caption file');
@@ -59,13 +59,15 @@ async function openEpisode(id){
     catch{source=parse(await readCaptions(e.subtitle))}
     if(job!==revision)return;
     prepareStudy(source,e);
-    display(source);
-    rows.setStatus('收录版字幕 · 正在核对音频版本');
-    const first=await mediaRequest;
+    // Archive timings may describe a different ad insertion. Keep reading and
+    // selection available until we have verified the exact playback bytes.
+    display(source.map(({start,end,...cue})=>cue));
+    $('origin').textContent=e.date+' · 正在下载并核对音频，文稿可先阅读';
+    const recording=await mediaRequest;
     if(job!==revision)return;
-    if(!first)throw Error('audio');
-    const pinned=first.url;
-    audio.src=pinned;started=true;
+    if(!recording)throw Error('audio');
+    objectURL=URL.createObjectURL(recording);
+    audio.src=objectURL;
     const anchors=await fetch('civics/'+encodeURIComponent(id)+'.anchors.json',opts).then(r=>r.json());
     if(job!==revision)return;
     const tracks=[{anchors, source, text:e.text, edition:"原收录版"}];
@@ -74,50 +76,29 @@ async function openEpisode(id){
       try{
         const [fingerprints,bilingual]=await Promise.all([
           fetch(path+'.anchors.json',opts).then(r=>r.json()),
-          readURL(path+'.en-zh.srt')
+          readCaptions(path+'.en-zh.srt')
         ]);
         const variant=parse(bilingual,true);
         prepareStudy(variant,e);
         tracks.push({anchors:fingerprints,source:variant,text:path+'.txt',edition:name.split('.').at(-1)});
       }catch(error){if(ctl.signal.aborted)throw error}
     }
-    let previousTrack, exactEdition=false, latestMatch;
-    worker=new Worker('alignment-worker.js?v=1');
-    worker.postMessage({tracks:tracks.map(track=>({anchors:track.anchors,source:track.source.map(({start,end},row)=>({start,end,row}))}))});
-    let used=0,response=first,ask=131072;
-    while(true){
-      const chunk=await response.arrayBuffer();
-      if(job!==revision||ctl.signal.aborted)return;
-      const length=chunk.byteLength;
-      used+=length;
-      const range=response.headers.get('Content-Range')?.match(/^bytes (\d+)-(\d+)\/(\d+)$/i);
-      if(range && (Number(range[1])!==used-length || Number(range[2])+1!==used))throw Error('range position');
-      const complete=response.status===200 || (range?used>=Number(range[3]):!length);
-      const result=await new Promise((resolve,reject)=>{
-        const abort=()=>reject(new DOMException('Episode changed','AbortError'));
-        ctl.signal.addEventListener('abort',abort,{once:true});
-        worker.onmessage=event=>{ctl.signal.removeEventListener('abort',abort);resolve(event.data)};
-        worker.onerror=event=>{ctl.signal.removeEventListener('abort',abort);reject(Error(event.message))};
-        worker.postMessage({chunk,restart:response.status===200},[chunk]);
-      });
-      if(job!==revision||ctl.signal.aborted)return;
-      const track=tracks[result.index];
-      const matched={track,identical:result.identical,cues:result.cues.map(({row,start,end})=>({...track.source[row],start,end}))};
-      latestMatch=matched;
-      $('origin').textContent=e.date+' · 正在核对音频版本 · 已匹配 '+matched.cues.length+' 条';
-      if(complete)break;
-      ask=used<1048576?1048576:4194304;
-      response=await fetch(pinned,{...opts,headers:{Range:'bytes='+used+'-'+(used+ask-1)}});
-      if(response.status===416)break;
-      if(response.status===200)used=0;
-      else if(response.status!==206)throw Error('range');
-    }
+    const bytes=await recording.arrayBuffer();
     if(job!==revision)return;
-    if(!latestMatch?.cues.length)throw Error('no match');
-    previousTrack=latestMatch.track;
-    exactEdition=latestMatch.identical;
+    worker=new Worker('alignment-worker.js?v=2');
+    const result=await new Promise((resolve,reject)=>{
+      const abort=()=>reject(new DOMException('Episode changed','AbortError'));
+      ctl.signal.addEventListener('abort',abort,{once:true});
+      worker.onmessage=event=>{ctl.signal.removeEventListener('abort',abort);resolve(event.data)};
+      worker.onerror=event=>{ctl.signal.removeEventListener('abort',abort);reject(Error(event.message))};
+      worker.postMessage({bytes,tracks:tracks.map(track=>({anchors:track.anchors,source:track.source.map(({start,end},row)=>({start,end,row}))}))},[bytes]);
+    });
+    if(job!==revision)return;
+    if(!result.cues.length)throw Error('no match');
+    const previousTrack=tracks[result.index],exactEdition=result.identical;
+    const aligned=result.cues.map(({row,start,end})=>({...previousTrack.source[row],start,end}));
     $('txtLink').href=previousTrack.text;
-    display(latestMatch.cues);
+    display(aligned);
     rows.setStatus('',exactEdition?'当前时段没有字幕':'当前时段没有匹配的字幕');
 
     const filename=e.audioVariants?.length?e.title+' - '+(exactEdition?previousTrack.edition:'本次音频匹配版'):e.title;
@@ -130,8 +111,8 @@ async function openEpisode(id){
     $('origin').textContent=e.date+' · 官方音频 · 已对齐 '+cues.length+' 条字幕'+(previousTrack && cues.length===previousTrack.source.length?'（整集）':'，未匹配片段留白');
   }catch{
     if(job!==revision||ctl.signal.aborted)return;
-    if(!started)audio.src=e.audio;
-    const status=cues.length?'收录版字幕 · 未确认与当前音频对齐':'字幕文件读取失败，请重新选集或导入本地字幕。';
+    if(!objectURL)audio.src=e.audio;
+    const status=cues.length?'未确认音频版本 · 可阅读文稿，自动跟随已关闭':'字幕文件读取失败，请重新选集或导入本地字幕。';
     rows.setStatus(status);
     $('origin').textContent=status;
   }finally{worker?.terminate()}
