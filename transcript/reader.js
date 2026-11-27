@@ -20,12 +20,13 @@ class PodcastTranscript extends HTMLElement {
       this.holdUntil = performance.now()+3500;
     }, opts);
     for (const event of ['wheel','touchmove','pointerdown']) {
-      this.addEventListener(event, () => { this.holdUntil=performance.now()+3500 }, {...opts,passive:true});
+      this.addEventListener(event, () => { this.holdUntil=performance.now()+3500;this.scrollTarget=null;if(this.engine?.scrollAnimationId)cancelAnimationFrame(this.engine.scrollAnimationId) }, {...opts,passive:true});
     }
     document.addEventListener('selectionchange',this.readSelection,opts);
   }
   disconnectedCallback() { this.events?.abort(); this.detachMedia(); }
   detachMedia() {
+    this.engine?.destroy();this.engine=null;
     this.mediaEvents?.abort();
     if(this.track) this.track.mode='disabled';
   }
@@ -46,7 +47,24 @@ class PodcastTranscript extends HTMLElement {
     const markers=this.track.cues;
     while(markers.length)this.track.removeCue(markers[markers.length-1]);
     this.data.forEach((cue,i)=>this.addMarker(cue,i));
+    this.mountEngine();
     this.sync();
+  }
+  mountEngine() {
+    this.engine?.destroy();
+    this.engine=null;
+    this.scrollTarget=null;
+    if(!this.media || !this.timeline?.children.length || !this.data.length)return;
+    this.media.id ||= 'audio-'+crypto.randomUUID();
+    this.timeline.id ||= 'captions-'+crypto.randomUUID();
+    for(const row of this.timeline.children){
+      const line=row.querySelector('.pt-cue'), cue=this.data[Number(line.dataset.index)];
+      line.dataset.m=Math.round((cue.start+this.offset)*1000);
+      line.dataset.d=Math.round((cue.end-cue.start)*1000);
+    }
+    // Keep word selection on single click. Timestamp buttons handle replay.
+    this.engine=new HyperaudioLite({transcript:this.timeline.id,player:this.media.id,
+      scrollContainer:this.timeline,autoScroll:false,playOnClick:false,doubleClick:true});
   }
   addMarker(cue,index) {
     if(!this.track || cue.start===undefined || cue.end+this.offset<=0)return;
@@ -111,7 +129,7 @@ class PodcastTranscript extends HTMLElement {
       g.body.append(line);this.lines.push(line);
       if(cue.zh){g.translation.append(cue.zh+' ');g.details.hidden=false}
       if(cue.start!==undefined){
-        const row=document.createElement('div'),text=document.createElement('div');
+        const row=document.createElement('div'),text=document.createElement('p');
         row.className='pt-entry';
         const clock=document.createElement('button');
         clock.type='button';clock.dataset.seek=i;
@@ -119,12 +137,13 @@ class PodcastTranscript extends HTMLElement {
         clock.setAttribute('aria-label','从 '+clock.textContent+' 重听');
         text.append(line.cloneNode(true));
         if(cue.zh){
-          const zh=document.createElement('div');zh.className='pt-subtitle-zh';zh.lang='zh-CN';zh.textContent=cue.zh;text.append(zh);
+          const zh=document.createElement('span');zh.className='pt-subtitle-zh';zh.lang='zh-CN';zh.textContent=cue.zh;text.append(zh);
         }
         row.append(clock,text);this.timeline.append(row);
       }
       this.addMarker(cue,i);
     }
+    this.mountEngine();
     this.sync();
   }
   newParagraph(id,cue,index) {
@@ -178,10 +197,10 @@ class PodcastTranscript extends HTMLElement {
   sync() {
     if(!this.media)return;
     const t=this.media.currentTime-this.offset;
-    let lo=0,hi=this.data.length;
-    while(lo<hi){const mid=(lo+hi)>>>1;if(this.data[mid].start<=t)lo=mid+1;else hi=mid}
-    const firstPreview=this.media.paused && this.data.length && t<this.data[0].start;
-    const i=lo && t<this.data[lo-1].end?lo-1:firstPreview?0:-1;
+    const state=this.engine?.updateTranscriptVisualState(this.media.currentTime,true);
+    const candidate=(state?.currentWordIndex||0)-1;
+    const preview=this.media.paused && this.data.length && t<this.data[0].start;
+    const i=candidate>=0 && t<this.data[candidate].end ? candidate : preview?0:-1;
     if(i!==this.current){
       this.lines[this.current]?.removeAttribute('aria-current');
       this.timeline?.children[this.current]?.removeAttribute('aria-current');
@@ -199,7 +218,13 @@ class PodcastTranscript extends HTMLElement {
       const rect=line.getBoundingClientRect(),box=viewport.getBoundingClientRect();
       const target=viewport.clientHeight*.35;
       if(rect.top<box.top+target*.55 || rect.top>box.top+target*1.6){
-        viewport.scrollTop+=rect.top-box.top-target;
+        const top=Math.max(0,viewport.scrollTop+rect.top-box.top-target);
+        if(viewport===this.timeline && this.engine){
+          if(this.scrollTarget!==line){
+            this.scrollTarget=line;
+            this.engine.smoothScrollTo(viewport,top,220);
+          }
+        }else viewport.scrollTop=top;
       }
     }
   }

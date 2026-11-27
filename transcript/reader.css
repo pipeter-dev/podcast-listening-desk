@@ -30,3 +30,9 @@ podcast-transcript .pt-pages[open]>summary{margin-bottom:1rem}
 .grid:has(podcast-transcript)>aside{padding:.65rem 1rem;position:static}
 .pt-screen .pt-status,.pt-screen .pt-hint{color:#486653;padding:.4rem;font:500 1rem/1.5 system-ui,sans-serif}
 .pt-screen .pt-status:not([hidden]){font-size:.88rem}
+.pt-entry>p{margin:0;min-width:0}
+.pt-timeline{scrollbar-color:#789589 #e4ebe7;scrollbar-width:auto;overflow-y:scroll}
+.pt-timeline::-webkit-scrollbar{width:12px}
+.pt-timeline::-webkit-scrollbar-track{background:#e4ebe7}
+.pt-timeline::-webkit-scrollbar-thumb{background:#789589;border:2px solid #e4ebe7;border-radius:8px}
+.pt-entry .pt-subtitle-zh{display:block}podcast-transcript.englishOnly .pt-subtitle-zh{display:none}
