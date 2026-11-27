@@ -80,7 +80,12 @@ class PodcastTranscript extends HTMLElement {
       this.status=document.createElement('small');
       this.status.className='pt-status';this.status.hidden=true;
       this.hint=document.createElement('span');this.hint.className='pt-hint';
-      this.stage.append(this.status,this.hint);
+      this.timeline=document.createElement('div');
+      this.timeline.className='pt-timeline';
+      this.timeline.tabIndex=0;
+      this.timeline.setAttribute('role','region');
+      this.timeline.setAttribute('aria-label','逐句滚动字幕');
+      this.stage.append(this.status,this.hint,this.timeline);
       this.pages=document.createElement('details');
       this.pages.className='pt-pages';
       const summary=document.createElement('summary');
@@ -105,6 +110,19 @@ class PodcastTranscript extends HTMLElement {
       if(g.body.childNodes.length)g.body.append(' ');
       g.body.append(line);this.lines.push(line);
       if(cue.zh){g.translation.append(cue.zh+' ');g.details.hidden=false}
+      if(cue.start!==undefined){
+        const row=document.createElement('div'),text=document.createElement('div');
+        row.className='pt-entry';
+        const clock=document.createElement('button');
+        clock.type='button';clock.dataset.seek=i;
+        clock.textContent=Math.floor(cue.start/60)+':'+String(Math.floor(cue.start%60)).padStart(2,'0');
+        clock.setAttribute('aria-label','从 '+clock.textContent+' 重听');
+        text.append(line.cloneNode(true));
+        if(cue.zh){
+          const zh=document.createElement('div');zh.className='pt-subtitle-zh';zh.lang='zh-CN';zh.textContent=cue.zh;text.append(zh);
+        }
+        row.append(clock,text);this.timeline.append(row);
+      }
       this.addMarker(cue,i);
     }
     this.sync();
@@ -166,31 +184,24 @@ class PodcastTranscript extends HTMLElement {
     const i=lo && t<this.data[lo-1].end?lo-1:firstPreview?0:-1;
     if(i!==this.current){
       this.lines[this.current]?.removeAttribute('aria-current');
+      this.timeline?.children[this.current]?.removeAttribute('aria-current');
       this.current=i;
       this.lines[i]?.setAttribute('aria-current','true');
-      if(this.stage){
-        this.stage.replaceChildren(this.status,this.hint);
-        if(i>=0){
-          const caption=this.lines[i].cloneNode(true);
-          caption.removeAttribute('aria-current');
-          this.stage.append(caption);
-          if(this.data[i].zh){
-            const translation=document.createElement('div');
-            translation.className='pt-subtitle-zh';
-            translation.textContent=this.data[i].zh;
-            this.stage.append(translation);
-          }
-        }
-      }
+      this.timeline?.children[i]?.setAttribute('aria-current','true');
     }
     this.updateHint();
     this.followCurrent();
   }
   followCurrent() {
-    const line=this.lines[this.current];
-    if(!this.pages?.open||!line||!this.follow||!this.clientHeight||performance.now()<this.holdUntil||(!getSelection().isCollapsed && this.contains(getSelection().anchorNode)))return;
-    const rect=line.getBoundingClientRect(),box=this.pages.getBoundingClientRect();
-    if(rect.top<box.top+5 || rect.bottom>box.bottom-5)this.pages.scrollTop+=rect.top-box.top-this.pages.clientHeight*.33;
+    if(!this.follow||performance.now()<this.holdUntil||(!getSelection().isCollapsed && this.contains(getSelection().anchorNode)))return;
+    for(const [viewport,line] of [[this.timeline,this.timeline?.children[this.current]],[this.pages,this.pages?.open && this.lines[this.current]]]){
+      if(!line || !viewport.clientHeight)continue;
+      const rect=line.getBoundingClientRect(),box=viewport.getBoundingClientRect();
+      const target=viewport.clientHeight*.35;
+      if(rect.top<box.top+target*.55 || rect.top>box.top+target*1.6){
+        viewport.scrollTop+=rect.top-box.top-target;
+      }
+    }
   }
 }
 customElements.define('podcast-transcript',PodcastTranscript);
