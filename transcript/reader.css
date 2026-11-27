@@ -22,3 +22,5 @@ podcast-transcript .pt-pages>summary{font-size:1rem}
 podcast-transcript .pt-pages[open]>summary{margin-bottom:1rem}
 .grid:has(podcast-transcript){grid-template-columns:minmax(0,1fr)}
 .grid:has(podcast-transcript)>aside{padding:.65rem 1rem;position:static}
+.pt-screen .pt-status,.pt-screen .pt-hint{color:#c4d7ca;font:500 1rem/1.5 system-ui,sans-serif}
+.pt-screen .pt-status:not([hidden]){font-size:.88rem}

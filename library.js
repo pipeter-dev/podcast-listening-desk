@@ -34,7 +34,8 @@ async function openEpisode(id){
   rate();setCueOffset(0);display([]);changeEpisodeURL(id);
   $('title').textContent=e.title;$('importer').open=false;$('downloads').hidden=true;
   $('origin').textContent=e.date+' · 正在连接官方音频';
-  if(!e.subtitle){audio.src=e.audio;$('origin').textContent=e.date+' · 官方音频 · 字幕待补';return}
+  if(!e.subtitle){rows.setStatus('本集暂无字幕，可在「导入播客」中载入音频与字幕文件。');audio.src=e.audio;$('origin').textContent=e.date+' · 官方音频 · 字幕待补';return}
+  rows.setStatus("正在读取本集字幕…");
   const ctl=new AbortController();alignmentRequest=ctl;
   const opts={signal:ctl.signal};
   const officialText=$('officialText');
@@ -44,20 +45,29 @@ async function openEpisode(id){
   $('txtLink').href=e.text;$('srtLink').hidden=true;$('downloads').hidden=false;
   let started=false,worker;
   try{
-    const [raw,anchors,first,dual]=await Promise.all([
-      readURL(e.subtitle),fetch('civics/'+encodeURIComponent(id)+'.anchors.json',opts).then(r=>r.json()),
-      fetch(e.audio,{...opts,headers:{Range:'bytes=0-131071'}}),
-      readURL('civics/'+encodeURIComponent(id)+'.en-zh.srt').catch(()=>'')
-    ]);
+    // Read captions independently of the audio CDN so a slow or blocked
+    // cross-origin range request cannot suppress the published transcript.
+    const mediaRequest=fetch(e.audio,{signal:AbortSignal.any([ctl.signal,AbortSignal.timeout(12000)]),headers:{Range:'bytes=0-131071'}})
+      .then(r=>r.ok?r:null).catch(()=>null);
+    const readCaptions=async path=>{
+      const response=await fetch(path,opts);
+      if(!response.ok)throw Error('caption file');
+      return response.text();
+    };
+    let source;
+    try{source=parse(await readCaptions('civics/'+encodeURIComponent(id)+'.en-zh.srt'),true)}
+    catch{source=parse(await readCaptions(e.subtitle))}
     if(job!==revision)return;
-    if(!first.ok)throw Error('audio');
-    // The final CDN URL pins the ad rendition returned by this request.
-    const pinned=first.url;audio.src=pinned;started=true;
-    const source=parse(raw);prepareStudy(source,e);
-    const blocks=dual.trim().split(/\r?\n\s*\r?\n/).map(b=>b.split(/\r?\n/));
-    if(blocks.length===source.length&&blocks.every((b,i)=>b.length===4&&b[2]===source[i].text)){
-      source.forEach((c,i)=>{c.zh=blocks[i][3]});
-    }
+    prepareStudy(source,e);
+    display(source);
+    rows.setStatus('收录版字幕 · 正在核对音频版本');
+    const first=await mediaRequest;
+    if(job!==revision)return;
+    if(!first)throw Error('audio');
+    const pinned=first.url;
+    audio.src=pinned;started=true;
+    const anchors=await fetch('civics/'+encodeURIComponent(id)+'.anchors.json',opts).then(r=>r.json());
+    if(job!==revision)return;
     const tracks=[{anchors, source, text:e.text, edition:"原收录版"}];
     for(const name of e.audioVariants || []){
       const path='civics/'+encodeURIComponent(name);
@@ -71,7 +81,7 @@ async function openEpisode(id){
         tracks.push({anchors:fingerprints,source:variant,text:path+'.txt',edition:name.split('.').at(-1)});
       }catch(error){if(ctl.signal.aborted)throw error}
     }
-    let previousTrack, exactEdition=false;
+    let previousTrack, exactEdition=false, latestMatch;
     worker=new Worker('alignment-worker.js?v=1');
     worker.postMessage({tracks:tracks.map(track=>({anchors:track.anchors,source:track.source.map(({start,end},row)=>({start,end,row}))}))});
     let used=0,response=first,ask=131072;
@@ -93,13 +103,8 @@ async function openEpisode(id){
       if(job!==revision||ctl.signal.aborted)return;
       const track=tracks[result.index];
       const matched={track,identical:result.identical,cues:result.cues.map(({row,start,end})=>({...track.source[row],start,end}))};
-      if(matched.cues.length && (matched.track!==previousTrack || matched.cues.length!==cues.length || complete)){
-        previousTrack=matched.track;exactEdition=matched.identical;
-        $('txtLink').href=matched.track.text;
-        const samePrefix=cues.every((c,i)=>c.start===matched.cues[i].start&&c.end===matched.cues[i].end&&c.text===matched.cues[i].text);
-        display(matched.cues,samePrefix);
-      }
-      $('origin').textContent=e.date+' · 正在按本次官方音频匹配字幕 · 已匹配 '+cues.length+' 条';
+      latestMatch=matched;
+      $('origin').textContent=e.date+' · 正在核对音频版本 · 已匹配 '+matched.cues.length+' 条';
       if(complete)break;
       ask=used<1048576?1048576:4194304;
       response=await fetch(pinned,{...opts,headers:{Range:'bytes='+used+'-'+(used+ask-1)}});
@@ -108,7 +113,13 @@ async function openEpisode(id){
       else if(response.status!==206)throw Error('range');
     }
     if(job!==revision)return;
-    if(!cues.length)throw Error('no match');
+    if(!latestMatch?.cues.length)throw Error('no match');
+    previousTrack=latestMatch.track;
+    exactEdition=latestMatch.identical;
+    $('txtLink').href=previousTrack.text;
+    display(latestMatch.cues);
+    rows.setStatus('',exactEdition?'当前时段没有字幕':'当前时段没有匹配的字幕');
+
     const filename=e.audioVariants?.length?e.title+' - '+(exactEdition?previousTrack.edition:'本次音频匹配版'):e.title;
     subtitleURL=URL.createObjectURL(subtitleFile(cues));
     if(cues.every(c=>c.zh)){
@@ -120,7 +131,9 @@ async function openEpisode(id){
   }catch{
     if(job!==revision||ctl.signal.aborted)return;
     if(!started)audio.src=e.audio;
-    $('origin').textContent=cues.length?'音频匹配中断，已对齐的部分可使用。':'可收听官方音频，当前版本暂未匹配字幕。';
+    const status=cues.length?'收录版字幕 · 未确认与当前音频对齐':'字幕文件读取失败，请重新选集或导入本地字幕。';
+    rows.setStatus(status);
+    $('origin').textContent=status;
   }finally{worker?.terminate()}
 }
 episodeSelect.onchange=()=>{if(episodeSelect.value)openEpisode(episodeSelect.value)};

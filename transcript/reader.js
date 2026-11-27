@@ -37,7 +37,7 @@ class PodcastTranscript extends HTMLElement {
     this.mediaEvents=new AbortController();
     const options={signal:this.mediaEvents.signal};
     this.track.addEventListener('cuechange',this.sync,options);
-    for(const event of ['seeking','seeked','timeupdate'])media.addEventListener(event,this.sync,options);
+    for(const event of ['seeking','seeked','timeupdate','play','pause'])media.addEventListener(event,this.sync,options);
     this.setOffset(this.offset);
   }
   setOffset(seconds) {
@@ -54,6 +54,22 @@ class PodcastTranscript extends HTMLElement {
     marker.id=String(index);
     this.track.addCue(marker);
   }
+  setStatus(message,gap='当前时段没有字幕'){
+    this.gap=gap;
+    if(!this.status)return;
+    this.status.textContent=message;
+    this.status.hidden=!message;
+    this.updateHint();
+  }
+  updateHint(){
+    if(!this.hint || !this.media)return;
+    const first=this.data[0];
+    const before=first && this.media.currentTime < first.start+this.offset;
+    const preview=before && this.media.paused;
+    const hint=preview?'首句预览 · 播放至 '+Math.max(0,first.start+this.offset).toFixed(1)+' 秒开始同步':before?'首句将于 '+Math.max(0,first.start+this.offset).toFixed(1)+' 秒出现':this.data.length?(this.gap||'当前时段没有字幕'):'';
+    if(this.hint.textContent!==hint)this.hint.textContent=hint;
+    this.hint.hidden=!hint || (this.current>=0 && !preview);
+  }
   setCues(data,append=false) {
     const start=append?this.data.length:0;
     if(!append){
@@ -61,6 +77,10 @@ class PodcastTranscript extends HTMLElement {
       this.stage=document.createElement('div');
       this.stage.className='pt-screen';
       this.stage.setAttribute('aria-label','当前字幕');
+      this.status=document.createElement('small');
+      this.status.className='pt-status';this.status.hidden=true;
+      this.hint=document.createElement('span');this.hint.className='pt-hint';
+      this.stage.append(this.status,this.hint);
       this.pages=document.createElement('details');
       this.pages.className='pt-pages';
       const summary=document.createElement('summary');
@@ -142,13 +162,14 @@ class PodcastTranscript extends HTMLElement {
     const t=this.media.currentTime-this.offset;
     let lo=0,hi=this.data.length;
     while(lo<hi){const mid=(lo+hi)>>>1;if(this.data[mid].start<=t)lo=mid+1;else hi=mid}
-    const i=lo && t<this.data[lo-1].end?lo-1:-1;
+    const firstPreview=this.media.paused && this.data.length && t<this.data[0].start;
+    const i=lo && t<this.data[lo-1].end?lo-1:firstPreview?0:-1;
     if(i!==this.current){
       this.lines[this.current]?.removeAttribute('aria-current');
       this.current=i;
       this.lines[i]?.setAttribute('aria-current','true');
       if(this.stage){
-        this.stage.replaceChildren();
+        this.stage.replaceChildren(this.status,this.hint);
         if(i>=0){
           const caption=this.lines[i].cloneNode(true);
           caption.removeAttribute('aria-current');
@@ -162,6 +183,7 @@ class PodcastTranscript extends HTMLElement {
         }
       }
     }
+    this.updateHint();
     this.followCurrent();
   }
   followCurrent() {
