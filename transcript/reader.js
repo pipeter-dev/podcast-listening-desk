@@ -24,7 +24,7 @@ class PodcastTranscript extends HTMLElement {
     }
     document.addEventListener('selectionchange',this.readSelection,opts);
   }
-  disconnectedCallback() { this.events?.abort(); this.detachMedia(); }
+  disconnectedCallback() { this.resizeObserver?.disconnect(); this.events?.abort(); this.detachMedia(); }
   detachMedia() {
     this.engine?.destroy();this.engine=null;
     this.mediaEvents?.abort();
@@ -101,6 +101,9 @@ class PodcastTranscript extends HTMLElement {
       this.timeline=document.createElement('div');
       this.timeline.className='pt-timeline';
       this.timeline.tabIndex=0;
+      this.resizeObserver?.disconnect();
+      this.resizeObserver=new ResizeObserver(()=>this.layoutPosition());
+      this.resizeObserver.observe(this.timeline);
       this.timeline.setAttribute('role','region');
       this.timeline.setAttribute('aria-label','逐句滚动字幕');
       this.stage.append(this.status,this.hint,this.timeline);
@@ -211,11 +214,27 @@ class PodcastTranscript extends HTMLElement {
     this.updateHint();
     this.followCurrent();
   }
+  layoutPosition() {
+    if(!this.timeline)return;
+    const height=this.timeline.clientHeight;
+    this.timeline.classList.toggle('pt-pinned',this.anchor!=null);
+    if(this.anchor!=null){
+      this.timeline.style.setProperty('--pt-before',height*this.anchor+'px');
+      this.timeline.style.setProperty('--pt-after',height*(1-this.anchor)+'px');
+    }
+    this.scrollTarget=null;
+    this.followCurrent();
+  }
   followCurrent() {
     if(!this.follow||performance.now()<this.holdUntil||(!getSelection().isCollapsed && this.contains(getSelection().anchorNode)))return;
     for(const [viewport,line] of [[this.timeline,this.timeline?.children[this.current]],[this.pages,this.pages?.open && this.lines[this.current]]]){
       if(!line || !viewport.clientHeight)continue;
       const rect=line.getBoundingClientRect(),box=viewport.getBoundingClientRect();
+      if(viewport===this.timeline && this.anchor!=null){
+        const offset=rect.top-box.top+Math.min(rect.height/2,viewport.clientHeight*this.anchor)-viewport.clientHeight*this.anchor;
+        if(Math.abs(offset)>0.5)viewport.scrollTop+=offset;
+        continue;
+      }
       const target=viewport.clientHeight*.35;
       if(rect.top<box.top+target*.55 || rect.top>box.top+target*1.6){
         const top=Math.max(0,viewport.scrollTop+rect.top-box.top-target);

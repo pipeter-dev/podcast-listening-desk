@@ -36,3 +36,19 @@ podcast-transcript .pt-pages[open]>summary{margin-bottom:1rem}
 .pt-timeline::-webkit-scrollbar-track{background:#e4ebe7}
 .pt-timeline::-webkit-scrollbar-thumb{background:#789589;border:2px solid #e4ebe7;border-radius:8px}
 .pt-entry .pt-subtitle-zh{display:block}podcast-transcript.englishOnly .pt-subtitle-zh{display:none}
+.pt-controls{display:flex;align-items:center;flex-wrap:wrap;gap:.55rem 1rem;padding:.4rem 0}
+.pt-controls label{display:inline-flex;align-items:center;gap:.4rem}
+.pt-controls [hidden]{display:none}
+.pt-controls input{width:clamp(5rem,16vw,11rem)}
+.pt-controls output{min-width:3ch;font-variant-numeric:tabular-nums}
+#pt-full{margin-left:auto}
+.pt-timeline.pt-pinned{height:clamp(16rem,43dvh,26rem);overflow-anchor:none}
+.pt-pinned::before,.pt-pinned::after{content:"";display:block}
+.pt-pinned::before{height:var(--pt-before,0)}
+.pt-pinned::after{height:var(--pt-after,0)}
+#captionPanel.pt-expanded{position:fixed;inset:0;z-index:99999;box-sizing:border-box;width:100%;height:100dvh;display:flex;flex-direction:column;overflow:auto;padding:max(.6rem,env(safe-area-inset-top)) max(.65rem,env(safe-area-inset-right)) max(.6rem,env(safe-area-inset-bottom)) max(.65rem,env(safe-area-inset-left));background:#fafbf8;color:#243d30}
+.pt-expanded podcast-transcript,.pt-expanded .pt-screen{flex:1;min-height:0;display:flex;flex-direction:column}
+.pt-expanded .pt-timeline{flex:1;min-height:0;max-height:none}
+.pt-expanded .pt-screen[hidden],.pt-expanded .pt-screen:not([hidden])~.pt-pages{display:none}
+.pt-expanded .pt-pages[open]{max-height:none}
+body:has(.pt-expanded){overflow:hidden}
