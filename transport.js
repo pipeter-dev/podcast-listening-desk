@@ -34,7 +34,6 @@ function transportState(){
 if(mediaControls){
   const actions={
     play:()=>audio.play().catch(()=>{}),pause:()=>audio.pause(),
-    seekbackward:e=>jumpBy(-(e.seekOffset||rewindSeconds())),seekforward:e=>jumpBy(e.seekOffset||forwardSeconds()),
     seekto:e=>{if(Number.isFinite(e.seekTime)&&Number.isFinite(audio.duration))audio.currentTime=Math.max(0,Math.min(audio.duration,e.seekTime))}
   };
   for(const [name,handler] of Object.entries(actions)){
