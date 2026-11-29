@@ -11,11 +11,22 @@ function setIntervalValue(setting, value) {
   setting.button.setAttribute('aria-label', setting.label + seconds + '秒');
 }
 for (const setting of skipInputs) {
+  const field=setting.field;
+  let firstClick=false;
+  field.addEventListener('pointerdown',()=>{firstClick=document.activeElement!==field});
+  field.addEventListener('focus',()=>field.select());
+  field.addEventListener('click',()=>{
+    if(firstClick)field.select();
+    firstClick=false;
+  });
+  field.addEventListener('keydown',event=>{
+    if(event.repeat && /^[0-9]$/.test(event.key))event.preventDefault();
+  });
   setIntervalValue(setting, Number(pref(setting.key, setting.initial)));
 }
 function applyIntervals(reset) {
   for (const setting of skipInputs) {
-    setIntervalValue(setting, reset ? setting.initial : setting.field.valueAsNumber);
+    setIntervalValue(setting, reset ? setting.initial : Number(setting.field.value));
     save(setting.key, setting.field.value);
   }
   $('intervalStatus').textContent = '已设置：回退 ' + rewindSeconds() + ' 秒，快进 ' + forwardSeconds() + ' 秒。';
