@@ -22,6 +22,15 @@ class PodcastTranscript extends HTMLElement {
     for (const event of ['wheel','touchmove','pointerdown']) {
       this.addEventListener(event, () => { this.holdUntil=performance.now()+3500;this.scrollTarget=null;if(this.engine?.scrollAnimationId)cancelAnimationFrame(this.engine.scrollAnimationId) }, {...opts,passive:true});
     }
+    this.addEventListener('pointerdown',event=>{this.dragPointer=event.pointerId},opts);
+    const endDrag=event=>{
+      if(event.pointerId===this.dragPointer){
+        this.dragPointer=null;
+        this.holdUntil=performance.now()+3500;
+      }
+    };
+    for(const event of ['pointerup','pointercancel'])window.addEventListener(event,endDrag,{...opts,capture:true});
+    window.addEventListener('blur',()=>{this.dragPointer=null},opts);
     document.addEventListener('selectionchange',this.readSelection,opts);
   }
   disconnectedCallback() { this.resizeObserver?.disconnect(); this.events?.abort(); this.detachMedia(); }
@@ -38,7 +47,12 @@ class PodcastTranscript extends HTMLElement {
     this.mediaEvents=new AbortController();
     const options={signal:this.mediaEvents.signal};
     this.track.addEventListener('cuechange',this.sync,options);
-    for(const event of ['seeking','seeked','timeupdate','play','pause'])media.addEventListener(event,this.sync,options);
+    media.addEventListener('seeking',()=>{
+      this.holdUntil=0;
+      this.scrollTarget=null;
+      this.sync();
+    },options);
+    for(const event of ['seeked','timeupdate','play','pause'])media.addEventListener(event,this.sync,options);
     this.setOffset(this.offset);
   }
   setOffset(seconds) {
@@ -228,7 +242,7 @@ class PodcastTranscript extends HTMLElement {
     this.followCurrent();
   }
   followCurrent() {
-    if(!this.follow||performance.now()<this.holdUntil||(!getSelection().isCollapsed && this.contains(getSelection().anchorNode)))return;
+    if(!this.follow||this.dragPointer!=null||performance.now()<this.holdUntil||(!getSelection().isCollapsed && this.contains(getSelection().anchorNode)))return;
     for(const [viewport,line] of [[this.timeline,this.timeline?.children[this.current]],[this.pages,this.pages?.open && this.lines[this.current]]]){
       if(!line || !viewport.clientHeight)continue;
       const rect=line.getBoundingClientRect(),box=viewport.getBoundingClientRect();

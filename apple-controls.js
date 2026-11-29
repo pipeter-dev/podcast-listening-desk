@@ -34,6 +34,7 @@ function applyIntervals(reset) {
 $('intervalForm').addEventListener('submit', event => {
   event.preventDefault();
   applyIntervals(false);
+  $('intervalForm').querySelector('button[type="submit"]').focus();
 });
 $('resetIntervals').onclick = () => applyIntervals(true);
 
@@ -107,7 +108,7 @@ document.addEventListener('keydown',event=>{
   }
   const target=event.target;
   if(!(target instanceof HTMLElement)||target.isContentEditable||target.closest('input,textarea,select,audio,video,[role="slider"],[role="textbox"]'))return;
-  if(parts.length===1 && (target.closest('a,button,summary,[role="button"]') && ['Space','Enter','ArrowLeft','ArrowRight'].includes(key) || getSelection()?.toString()))return;
+  if(parts.length===1 && (target.closest('a,button,summary,[role="button"]') && ['Space','Enter'].includes(key) || getSelection()?.toString()))return;
   const id=actionFor(chord);
   if(!id || $(id).disabled)return;
   event.preventDefault();

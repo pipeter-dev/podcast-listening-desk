@@ -44,18 +44,7 @@ async function openEpisode(id){
   else officialText.removeAttribute('href');
   $('txtLink').href=e.text;$('srtLink').hidden=true;$('downloads').hidden=false;
   let worker,source;
-  const useArchive=document.createElement('button');
-  useArchive.type='button';
-  useArchive.textContent='使用收录版时间播放';
-  useArchive.onclick=()=>{
-    if(job!==revision)return;
-    ctl.abort();
-    if(!audio.getAttribute('src'))audio.src=e.audio;
-    display(source);
-    rows.setStatus('正在使用收录版时间，广告片段可能有偏差。');
-    $('origin').textContent=e.date+' · 收录版时间';
-    audio.play().catch(()=>{});
-  };
+  audio.src=e.audio;
   const download=new AbortController();
   const cancelDownload=()=>download.abort();
   ctl.signal.addEventListener('abort',cancelDownload,{once:true});
@@ -75,17 +64,13 @@ async function openEpisode(id){
     catch{source=parse(await readCaptions(e.subtitle))}
     if(job!==revision)return;
     prepareStudy(source,e);
-    // Archive timings may describe a different ad insertion. Keep reading and
-    // selection available until we have verified the exact playback bytes.
-    display(source.map(({start,end,...cue})=>cue),false,true);
-    rows.setStatus('正在核对音频版本。可先浏览逐句字幕，核对完成后自动跟随。');
-    rows.status.after(useArchive);
-    $('origin').textContent=e.date+' · 正在下载并核对音频，可先浏览字幕';
+    display(source);
+    rows.setStatus('正在核对音频，暂按收录版时间跟随；广告时段可能有偏差。');
+    $('origin').textContent=e.date+' · 正在核对字幕';
     const recording=await mediaRequest;
     if(job!==revision||ctl.signal.aborted)return;
     if(!recording)throw Error('audio');
-    objectURL=URL.createObjectURL(recording);
-    audio.src=objectURL;
+
     const anchors=await fetch('civics/'+encodeURIComponent(id)+'.anchors.json',opts).then(r=>r.json());
     if(job!==revision||ctl.signal.aborted)return;
     const tracks=[{anchors, source, text:e.text, edition:"原收录版"}];
@@ -115,6 +100,13 @@ async function openEpisode(id){
     if(!result.cues.length)throw Error('no match');
     const previousTrack=tracks[result.index],exactEdition=result.identical;
     const aligned=result.cues.map(({row,start,end})=>({...previousTrack.source[row],start,end}));
+    // Bind verified cue times to the bytes used for matching. Keep the
+    // listener's latest position and playback intent across the source change.
+    const playhead=audio.currentTime, resume=!audio.paused;
+    objectURL=URL.createObjectURL(recording);
+    audio.src=objectURL;
+    if(playhead>0)audio.currentTime=playhead;
+    if(resume)audio.play().catch(()=>{});
     $('txtLink').href=previousTrack.text;
     display(aligned);
     rows.setStatus('',exactEdition?'当前时段没有字幕':'当前时段没有匹配的字幕');
@@ -129,8 +121,8 @@ async function openEpisode(id){
     $('origin').textContent=e.date+' · 官方音频 · 已对齐 '+cues.length+' 条字幕'+(previousTrack && cues.length===previousTrack.source.length?'（整集）':'，未匹配片段留白');
   }catch{
     if(job!==revision||ctl.signal.aborted)return;
-    if(!objectURL)audio.src=e.audio;
-    const status=cues.length?'未确认音频版本，可浏览逐句字幕或使用收录版时间播放。':'字幕文件读取失败，请重新选集或导入本地字幕。';
+
+    const status=cues.length?'未确认音频版本，按收录版时间跟随；广告时段可能有偏差。':'字幕文件读取失败，请重新选集或导入本地字幕。';
     rows.setStatus(status);
     $('origin').textContent=status;
   }finally{clearTimeout(timeout);ctl.signal.removeEventListener('abort',cancelDownload);worker?.terminate()}
