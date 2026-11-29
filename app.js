@@ -97,13 +97,13 @@ rows.addEventListener('transcript-select',event=>{
 });
 $('repeatSelection').onclick=()=>rows.seek(selectedFirst);
 $('copyExcerpt').onclick=()=>copySelection();
-function display(data,append=false){
+function display(data,append=false,captionPreview=false){
   if(data.length&&!data[0].study)prepareStudy(data);
   cues=data;
   $('bilingualControl').hidden=!data.some(c=>c.zh);
   $('follow').disabled=data[0]?.start===undefined;
   if(!append){select('','');$('selectionTools').hidden=true}
-  rows.setCues(data,append);
+  rows.setCues(data,append,captionPreview);
 }
 audio.onerror=()=>{$('notice').textContent='音频无法播放，请检查是否为可访问的音频直链，或导入本机文件。'};
 function httpURL(value){const u=new URL(value);if(!['https:','http:'].includes(u.protocol))throw Error('请输入 HTTP 或 HTTPS 直链。');return u.href}

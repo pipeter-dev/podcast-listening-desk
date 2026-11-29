@@ -43,33 +43,51 @@ async function openEpisode(id){
   if(e.officialTranscript)officialText.href=e.officialTranscript;
   else officialText.removeAttribute('href');
   $('txtLink').href=e.text;$('srtLink').hidden=true;$('downloads').hidden=false;
-  let worker;
+  let worker,source;
+  const useArchive=document.createElement('button');
+  useArchive.type='button';
+  useArchive.textContent='使用收录版时间播放';
+  useArchive.onclick=()=>{
+    if(job!==revision)return;
+    ctl.abort();
+    if(!audio.getAttribute('src'))audio.src=e.audio;
+    display(source);
+    rows.setStatus('正在使用收录版时间，广告片段可能有偏差。');
+    $('origin').textContent=e.date+' · 收录版时间';
+    audio.play().catch(()=>{});
+  };
+  const download=new AbortController();
+  const cancelDownload=()=>download.abort();
+  ctl.signal.addEventListener('abort',cancelDownload,{once:true});
+  const timeout=setTimeout(cancelDownload,180000);
   try{
     // Read captions independently of the audio CDN so a slow or blocked
     // cross-origin request cannot suppress the published transcript.
-    const mediaRequest=fetch(e.audio,{signal:AbortSignal.any([ctl.signal,AbortSignal.timeout(180000)])})
+    const mediaRequest=fetch(e.audio,{signal:download.signal})
       .then(r=>r.status===200?r.blob():null).catch(()=>null);
     const readCaptions=async path=>{
       const response=await fetch(path,opts);
       if(!response.ok)throw Error('caption file');
       return response.text();
     };
-    let source;
+
     try{source=parse(await readCaptions('civics/'+encodeURIComponent(id)+'.en-zh.srt'),true)}
     catch{source=parse(await readCaptions(e.subtitle))}
     if(job!==revision)return;
     prepareStudy(source,e);
     // Archive timings may describe a different ad insertion. Keep reading and
     // selection available until we have verified the exact playback bytes.
-    display(source.map(({start,end,...cue})=>cue));
-    $('origin').textContent=e.date+' · 正在下载并核对音频，文稿可先阅读';
+    display(source.map(({start,end,...cue})=>cue),false,true);
+    rows.setStatus('正在核对音频版本。可先浏览逐句字幕，核对完成后自动跟随。');
+    rows.status.after(useArchive);
+    $('origin').textContent=e.date+' · 正在下载并核对音频，可先浏览字幕';
     const recording=await mediaRequest;
-    if(job!==revision)return;
+    if(job!==revision||ctl.signal.aborted)return;
     if(!recording)throw Error('audio');
     objectURL=URL.createObjectURL(recording);
     audio.src=objectURL;
     const anchors=await fetch('civics/'+encodeURIComponent(id)+'.anchors.json',opts).then(r=>r.json());
-    if(job!==revision)return;
+    if(job!==revision||ctl.signal.aborted)return;
     const tracks=[{anchors, source, text:e.text, edition:"原收录版"}];
     for(const name of e.audioVariants || []){
       const path='civics/'+encodeURIComponent(name);
@@ -84,7 +102,7 @@ async function openEpisode(id){
       }catch(error){if(ctl.signal.aborted)throw error}
     }
     const bytes=await recording.arrayBuffer();
-    if(job!==revision)return;
+    if(job!==revision||ctl.signal.aborted)return;
     worker=new Worker('alignment-worker.js?v=2');
     const result=await new Promise((resolve,reject)=>{
       const abort=()=>reject(new DOMException('Episode changed','AbortError'));
@@ -93,7 +111,7 @@ async function openEpisode(id){
       worker.onerror=event=>{ctl.signal.removeEventListener('abort',abort);reject(Error(event.message))};
       worker.postMessage({bytes,tracks:tracks.map(track=>({anchors:track.anchors,source:track.source.map(({start,end},row)=>({start,end,row}))}))},[bytes]);
     });
-    if(job!==revision)return;
+    if(job!==revision||ctl.signal.aborted)return;
     if(!result.cues.length)throw Error('no match');
     const previousTrack=tracks[result.index],exactEdition=result.identical;
     const aligned=result.cues.map(({row,start,end})=>({...previousTrack.source[row],start,end}));
@@ -112,10 +130,10 @@ async function openEpisode(id){
   }catch{
     if(job!==revision||ctl.signal.aborted)return;
     if(!objectURL)audio.src=e.audio;
-    const status=cues.length?'未确认音频版本 · 可阅读文稿，自动跟随已关闭':'字幕文件读取失败，请重新选集或导入本地字幕。';
+    const status=cues.length?'未确认音频版本，可浏览逐句字幕或使用收录版时间播放。':'字幕文件读取失败，请重新选集或导入本地字幕。';
     rows.setStatus(status);
     $('origin').textContent=status;
-  }finally{worker?.terminate()}
+  }finally{clearTimeout(timeout);ctl.signal.removeEventListener('abort',cancelDownload);worker?.terminate()}
 }
 episodeSelect.onchange=()=>{if(episodeSelect.value)openEpisode(episodeSelect.value)};
 async function loadLibrary(){

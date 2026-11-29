@@ -54,7 +54,7 @@ class PodcastTranscript extends HTMLElement {
     this.engine?.destroy();
     this.engine=null;
     this.scrollTarget=null;
-    if(!this.media || !this.timeline?.children.length || !this.data.length)return;
+    if(this.data[0]?.start===undefined || !this.media || !this.timeline?.children.length || !this.data.length)return;
     this.media.id ||= 'audio-'+crypto.randomUUID();
     this.timeline.id ||= 'captions-'+crypto.randomUUID();
     for(const row of this.timeline.children){
@@ -84,11 +84,11 @@ class PodcastTranscript extends HTMLElement {
     const first=this.data[0];
     const before=first && this.media.currentTime < first.start+this.offset;
     const preview=before && this.media.paused;
-    const hint=preview?'首句预览 · 播放至 '+Math.max(0,first.start+this.offset).toFixed(1)+' 秒开始同步':before?'首句将于 '+Math.max(0,first.start+this.offset).toFixed(1)+' 秒出现':this.data.length?(this.gap||'当前时段没有字幕'):'';
+    const hint=first?.start===undefined?'':preview?'首句预览 · 播放至 '+Math.max(0,first.start+this.offset).toFixed(1)+' 秒开始同步':before?'首句将于 '+Math.max(0,first.start+this.offset).toFixed(1)+' 秒出现':this.data.length?(this.gap||'当前时段没有字幕'):'';
     if(this.hint.textContent!==hint)this.hint.textContent=hint;
     this.hint.hidden=!hint || (this.current>=0 && !preview);
   }
-  setCues(data,append=false) {
+  setCues(data,append=false,captionPreview=false) {
     const start=append?this.data.length:0;
     if(!append){
       this.data=[];this.lines=[];this.current=-1;this.group=null;
@@ -112,7 +112,7 @@ class PodcastTranscript extends HTMLElement {
       const summary=document.createElement('summary');
       summary.textContent='查看完整文稿';
       this.pages.append(summary);
-      this.pages.open=Boolean(data.length && data[0].start===undefined);
+      this.pages.open=Boolean(!captionPreview && data.length && data[0].start===undefined);
       this.stage.hidden=this.pages.open;
       this.replaceChildren(this.stage,this.pages);
       this.scrollTop=0;this.setOffset(this.offset);
@@ -131,7 +131,7 @@ class PodcastTranscript extends HTMLElement {
       if(g.body.childNodes.length)g.body.append(' ');
       g.body.append(line);this.lines.push(line);
       if(cue.zh){g.translation.append(cue.zh+' ');g.details.hidden=false}
-      if(cue.start!==undefined){
+      if(captionPreview || cue.start!==undefined){
         const row=document.createElement('div'),text=document.createElement('p');
         row.className='pt-entry';
         const clock=document.createElement('button');
@@ -142,7 +142,9 @@ class PodcastTranscript extends HTMLElement {
         if(cue.zh){
           const zh=document.createElement('span');zh.className='pt-subtitle-zh';zh.lang='zh-CN';zh.textContent=cue.zh;text.append(zh);
         }
-        row.append(clock,text);this.timeline.append(row);
+        if(captionPreview)text.style.gridColumn='1 / -1';
+        else row.append(clock);
+        row.append(text);this.timeline.append(row);
       }
       this.addMarker(cue,i);
     }
