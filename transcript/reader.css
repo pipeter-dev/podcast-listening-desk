@@ -52,3 +52,8 @@ podcast-transcript .pt-pages[open]>summary{margin-bottom:1rem}
 .pt-expanded .pt-screen[hidden],.pt-expanded .pt-screen:not([hidden])~.pt-pages{display:none}
 .pt-expanded .pt-pages[open]{max-height:none}
 body:has(.pt-expanded){overflow:hidden}
+
+/* Native fullscreen exit controls overlay the upper left of a touch display. */
+@media (any-pointer:coarse){
+  #captionPanel.pt-expanded{padding-top:calc(env(safe-area-inset-top,0px) + 4rem)}
+}

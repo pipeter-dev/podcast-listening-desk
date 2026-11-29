@@ -107,11 +107,16 @@ document.addEventListener('keydown',event=>{
     return;
   }
   const target=event.target;
-  if(!(target instanceof HTMLElement)||target.isContentEditable||target.closest('input,textarea,select,audio,video,[role="slider"],[role="textbox"]'))return;
-  if(parts.length===1 && (target.closest('a,button,summary,[role="button"]') && ['Space','Enter'].includes(key) || getSelection()?.toString()))return;
-  const id=actionFor(chord);
+  const onAudio=event.composedPath().includes(audio);
+  if(!(target instanceof HTMLElement)||(!onAudio && (target.isContentEditable||target.closest('input,textarea,select,video,[role="slider"],[role="textbox"]'))))return;
+  if(!onAudio && parts.length===1 && (target.closest('a,button,summary,[role="button"]') && ['Space','Enter'].includes(key) || getSelection()?.toString()))return;
+  // When the native media timeline owns focus, keep its left/right arrows
+  // on the same intervals as the player's buttons, even after a custom bind.
+  const nativeArrow=onAudio && parts.length===1 && {ArrowLeft:'back15',ArrowRight:'ahead30'}[key];
+  const id=actionFor(chord)||nativeArrow;
   if(!id || $(id).disabled)return;
   event.preventDefault();
+  event.stopPropagation();
   if(!event.repeat)$(id).click();
 },true);
 if(mediaControls){
